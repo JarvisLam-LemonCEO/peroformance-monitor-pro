@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Performance Monitor Pro</title>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  font-family: Inter, Arial, sans-serif;
+}
+
+body {
+  min-height: 100vh;
+  padding: 24px;
+  color: white;
+  background:
+    radial-gradient(circle at top left, #2563eb, transparent 30%),
+    radial-gradient(circle at bottom right, #9333ea, transparent 30%),
+    #020617;
+}
+
+body.light {
+  color: #0f172a;
+  background:
+    radial-gradient(circle at top left, #bae6fd, transparent 30%),
+    radial-gradient(circle at bottom right, #ddd6fe, transparent 30%),
+    #f8fafc;
+}
+
+h1 {
+  margin-bottom: 22px;
+  font-size: clamp(28px, 4vw, 46px);
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: center;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 18px;
+}
+
+.card {
+  padding: 20px;
+  border-radius: 24px;
+  background: rgba(255,255,255,0.1);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255,255,255,0.15);
+  box-shadow: 0 20px 50px rgba(0,0,0,0.25);
+  transition: transform .2s ease, background .2s ease;
+}
+
+body.light .card {
+  background: rgba(255,255,255,0.72);
+  color: #0f172a;
+}
+
+.card:hover {
+  transform: translateY(-4px);
+  background: rgba(255,255,255,0.14);
+}
+
+.big {
+  font-size: 34px;
+  font-weight: 800;
+  margin: 8px 0;
+}
+
+.muted {
+  color: #cbd5e1;
+  font-size: 14px;
+}
+
+body.light .muted {
+  color: #475569;
+}
+
+.bar {
+  height: 12px;
+  margin-top: 12px;
+  border-radius: 999px;
+  background: rgba(255,255,255,.15);
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #22c55e, #06b6d4);
+  transition: width .4s ease;
+}
+
+.alert {
+  background: linear-gradient(90deg, #f97316, #ef4444);
+}
+
+canvas {
+  width: 100% !important;
+  height: 230px !important;
+}
+
+.wide {
+  grid-column: span 2;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 10px;
+}
+
+td, th {
+  padding: 8px;
+  border-bottom: 1px solid rgba(255,255,255,.12);
+  font-size: 14px;
+}
+
+th {
+  color: #93c5fd;
+  text-align: left;
+}
+
+.badge {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(255,255,255,.14);
+}
+
+button {
+  margin: 6px 6px 6px 0;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  max-width: 340px;
+  padding: 14px 18px;
+  border-radius: 18px;
+  background: rgba(239,68,68,.92);
+  color: white;
+  box-shadow: 0 20px 50px rgba(0,0,0,.4);
+  display: none;
+}
+
+@media (max-width: 720px) {
+  body {
+    padding: 14px;
+  }
+
+  .wide {
+    grid-column: span 1;
+  }
+
+  canvas {
+    height: 200px !important;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<div class="header">
+  <h1>Performance Monitor Pro</h1>
+  <button onclick="toggleTheme()">Toggle Dark / Light</button>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h2>CPU</h2>
+    <div class="big"><span id="cpuUsage">0</span>%</div>
+    <div class="muted" id="cpuInfo">Loading...</div>
+    <div class="muted">Temp: <span id="cpuTemp">N/A</span></div>
+    <div class="muted">Clock: <span id="cpuSpeed">N/A</span></div>
+    <div class="bar"><div id="cpuBar" class="fill"></div></div>
+  </div>
+
+  <div class="card">
+    <h2>RAM</h2>
+    <div class="big"><span id="ramUsage">0</span>%</div>
+    <div class="muted" id="ramInfo">Loading...</div>
+    <div class="bar"><div id="ramBar" class="fill"></div></div>
+  </div>
+
+  <div class="card">
+    <h2>GPU</h2>
+    <div id="gpuInfo" class="muted">Loading...</div>
+  </div>
+
+  <div class="card">
+    <h2>Battery</h2>
+    <div class="big"><span id="batteryPercent">N/A</span></div>
+    <div class="muted" id="batteryInfo">Loading...</div>
+    <div class="bar"><div id="batteryBar" class="fill"></div></div>
+  </div>
+
+  <div class="card">
+    <h2>Disk Speed</h2>
+    <div class="big"><span id="diskRead">0</span> MB/s</div>
+    <div class="muted">Read speed</div>
+    <div class="big"><span id="diskWrite">0</span> MB/s</div>
+    <div class="muted">Write speed</div>
+  </div>
+
+  <div class="card">
+    <h2>Network</h2>
+    <div class="big"><span id="netDown">0</span> MB/s</div>
+    <div class="muted">Download</div>
+    <div class="big"><span id="netUp">0</span> MB/s</div>
+    <div class="muted">Upload</div>
+    <div class="badge" id="netIface">N/A</div>
+  </div>
+
+  <div class="card">
+    <h2>Fans</h2>
+    <div id="fanInfo" class="muted">Loading...</div>
+  </div>
+
+  <div class="card">
+    <h2>Power</h2>
+    <div class="big"><span id="gpuPower">N/A</span></div>
+    <div class="muted">GPU power draw</div>
+  </div>
+
+  <div class="card">
+    <h2>Export</h2>
+    <button onclick="location.href='/api/export/json'">Export JSON</button>
+    <button onclick="location.href='/api/export/csv'">Export CSV</button>
+    <button onclick="exportPDF()">Export PDF</button>
+    <p class="muted">Prometheus: /metrics</p>
+  </div>
+
+  <div class="card wide">
+    <h2>CPU / RAM / GPU History</h2>
+    <canvas id="mainChart"></canvas>
+  </div>
+
+  <div class="card wide">
+    <h2>Disk / Network Speed History</h2>
+    <canvas id="speedChart"></canvas>
+  </div>
+
+  <div class="card">
+    <h2>CPU Gauge</h2>
+    <canvas id="cpuGauge"></canvas>
+  </div>
+
+  <div class="card">
+    <h2>RAM Gauge</h2>
+    <canvas id="ramGauge"></canvas>
+  </div>
+
+  <div class="card wide">
+    <h2>Disk Drives</h2>
+    <div id="diskInfo">Loading...</div>
+  </div>
+
+  <div class="card wide">
+    <h2>Top CPU Processes</h2>
+    <table>
+      <thead>
+        <tr><th>Name</th><th>PID</th><th>CPU %</th><th>RAM %</th></tr>
+      </thead>
+      <tbody id="topCpu"></tbody>
+    </table>
+  </div>
+
+  <div class="card wide">
+    <h2>Top RAM Processes</h2>
+    <table>
+      <thead>
+        <tr><th>Name</th><th>PID</th><th>CPU %</th><th>RAM %</th></tr>
+      </thead>
+      <tbody id="topRam"></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const socket = io();
+
+const labels = [];
+const cpuData = [];
+const ramData = [];
+const gpuData = [];
+const diskReadData = [];
+const diskWriteData = [];
+const netDownData = [];
+const netUpData = [];
+
+function byId(id) {
+  return document.getElementById(id);
+}
+
+function toggleTheme() {
+  document.body.classList.toggle("light");
+  localStorage.setItem(
+    "theme",
+    document.body.classList.contains("light") ? "light" : "dark"
+  );
+}
+
+if (localStorage.getItem("theme") === "light") {
+  document.body.classList.add("light");
+}
+
+function setBar(id, value) {
+  const el = byId(id);
+  el.style.width = Math.min(value || 0, 100) + "%";
+  el.classList.toggle("alert", value >= 85);
+}
+
+function showToast(messages) {
+  const toast = byId("toast");
+
+  if (!messages.length) {
+    toast.style.display = "none";
+    return;
+  }
+
+  toast.innerHTML = messages.join("<br>");
+  toast.style.display = "block";
+}
+
+function makeLineChart(id, datasets) {
+  return new Chart(byId(id), {
+    type: "line",
+    data: {
+      labels,
+      datasets
+    },
+    options: {
+      responsive: true,
+      animation: false,
+      plugins: {
+        legend: {
+          labels: { color: "white" }
+        }
+      },
+      scales: {
+        x: { ticks: { color: "white" } },
+        y: {
+          beginAtZero: true,
+          ticks: { color: "white" }
+        }
+      }
+    }
+  });
+}
+
+const mainChart = makeLineChart("mainChart", [
+  { label: "CPU %", data: cpuData, borderWidth: 2, tension: .35 },
+  { label: "RAM %", data: ramData, borderWidth: 2, tension: .35 },
+  { label: "GPU %", data: gpuData, borderWidth: 2, tension: .35 }
+]);
+
+const speedChart = makeLineChart("speedChart", [
+  { label: "Disk Read MB/s", data: diskReadData, borderWidth: 2, tension: .35 },
+  { label: "Disk Write MB/s", data: diskWriteData, borderWidth: 2, tension: .35 },
+  { label: "Net Down MB/s", data: netDownData, borderWidth: 2, tension: .35 },
+  { label: "Net Up MB/s", data: netUpData, borderWidth: 2, tension: .35 }
+]);
+
+function makeGauge(id, label) {
+  return new Chart(byId(id), {
+    type: "doughnut",
+    data: {
+      labels: [label, "Free"],
+      datasets: [{
+        data: [0, 100],
+        borderWidth: 0
+      }]
+    },
+    options: {
+      cutout: "72%",
+      plugins: {
+        legend: {
+          labels: { color: "white" }
+        }
+      }
+    }
+  });
+}
+
+const cpuGauge = makeGauge("cpuGauge", "CPU");
+const ramGauge = makeGauge("ramGauge", "RAM");
+
+function updateGauge(chart, value) {
+  chart.data.datasets[0].data = [value, Math.max(0, 100 - value)];
+  chart.update();
+}
+
+function processRows(items) {
+  return items.map(p => `
+    <tr>
+      <td>${p.name}</td>
+      <td>${p.pid}</td>
+      <td>${p.cpu}</td>
+      <td>${p.mem}</td>
+    </tr>
+  `).join("");
+}
+
+async function exportPDF() {
+  const charts = {
+    mainChart: byId("mainChart").toDataURL("image/png"),
+    speedChart: byId("speedChart").toDataURL("image/png"),
+    cpuGauge: byId("cpuGauge").toDataURL("image/png"),
+    ramGauge: byId("ramGauge").toDataURL("image/png")
+  };
+
+  const response = await fetch("/api/export/pdf", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ charts })
+  });
+
+  const blob = await response.blob();
+  const url = window.URL.createObjectURL(blob);
+
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "performance-report.pdf";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+
+  window.URL.revokeObjectURL(url);
+}
+
+socket.on("metrics", data => {
+  const now = new Date().toLocaleTimeString();
+  const gpuUsage = data.gpu[0]?.usage ?? 0;
+
+  labels.push(now);
+  cpuData.push(data.cpu.usage);
+  ramData.push(data.ram.usage);
+  gpuData.push(gpuUsage || 0);
+  diskReadData.push(data.disk.readMBps);
+  diskWriteData.push(data.disk.writeMBps);
+  netDownData.push(data.network.downloadMBps);
+  netUpData.push(data.network.uploadMBps);
+
+  if (labels.length > 40) {
+    labels.shift();
+    cpuData.shift();
+    ramData.shift();
+    gpuData.shift();
+    diskReadData.shift();
+    diskWriteData.shift();
+    netDownData.shift();
+    netUpData.shift();
+  }
+
+  mainChart.update();
+  speedChart.update();
+
+  byId("cpuUsage").textContent = data.cpu.usage;
+  byId("cpuInfo").textContent = `${data.cpu.brand} | ${data.cpu.cores} cores`;
+  byId("cpuTemp").textContent = data.cpu.temp ? `${data.cpu.temp}°C` : "N/A";
+  byId("cpuSpeed").textContent = data.cpu.speed ? `${data.cpu.speed} GHz` : "N/A";
+  setBar("cpuBar", data.cpu.usage);
+
+  byId("ramUsage").textContent = data.ram.usage;
+  byId("ramInfo").textContent = `${data.ram.used} GB / ${data.ram.total} GB`;
+  setBar("ramBar", data.ram.usage);
+
+  byId("gpuInfo").innerHTML = data.gpu.length
+    ? data.gpu.map(g => `
+      <p><strong>${g.vendor} ${g.model}</strong></p>
+      <p>Usage: ${g.usage ?? "N/A"}%</p>
+      <p>Temp: ${g.temp ? g.temp + "°C" : "N/A"}</p>
+      <p>VRAM: ${g.vram ?? "N/A"} MB</p>
+      <p>Memory Used: ${g.memoryUsed ?? "N/A"} MB</p>
+      <p>Power: ${g.powerDraw ?? "N/A"} W</p>
+    `).join("<br>")
+    : "No GPU data available";
+
+  byId("fanInfo").innerHTML = data.fans.length
+    ? data.fans.map(f => `<p>${f.label}: ${f.rpm ?? "N/A"} RPM</p>`).join("")
+    : "Fan sensor data unavailable";
+
+  byId("gpuPower").textContent = data.power.gpuPower
+    ? `${data.power.gpuPower} W`
+    : "N/A";
+
+  byId("diskRead").textContent = data.disk.readMBps;
+  byId("diskWrite").textContent = data.disk.writeMBps;
+
+  byId("netDown").textContent = data.network.downloadMBps;
+  byId("netUp").textContent = data.network.uploadMBps;
+  byId("netIface").textContent = data.network.iface;
+
+  byId("diskInfo").innerHTML = data.disk.drives.map(d => `
+    <p><strong>${d.fs}</strong> ${d.type}</p>
+    <p class="muted">${d.used} GB / ${d.size} GB — ${d.usage}% used</p>
+    <div class="bar"><div class="fill ${d.usage >= 85 ? "alert" : ""}" style="width:${d.usage}%"></div></div>
+    <br>
+  `).join("");
+
+  if (data.battery.hasBattery) {
+    byId("batteryPercent").textContent = `${data.battery.percent}%`;
+    byId("batteryInfo").textContent = data.battery.charging
+      ? "Charging"
+      : `Not charging${data.battery.timeRemaining ? " — " + data.battery.timeRemaining + " min left" : ""}`;
+    setBar("batteryBar", data.battery.percent);
+  } else {
+    byId("batteryPercent").textContent = "N/A";
+    byId("batteryInfo").textContent = "No battery detected";
+    setBar("batteryBar", 0);
+  }
+
+  byId("topCpu").innerHTML = processRows(data.processes.topCpu);
+  byId("topRam").innerHTML = processRows(data.processes.topRam);
+
+  updateGauge(cpuGauge, data.cpu.usage);
+  updateGauge(ramGauge, data.ram.usage);
+
+  const alerts = [];
+
+  if (data.cpu.usage >= 90) alerts.push(`High CPU usage: ${data.cpu.usage}%`);
+  if (data.ram.usage >= 90) alerts.push(`High RAM usage: ${data.ram.usage}%`);
+  if (gpuUsage >= 90) alerts.push(`High GPU usage: ${gpuUsage}%`);
+  if (data.cpu.temp && data.cpu.temp >= 85) alerts.push(`High CPU temperature: ${data.cpu.temp}°C`);
+
+  data.disk.drives.forEach(d => {
+    if (d.usage >= 90) alerts.push(`Disk almost full: ${d.fs} ${d.usage}%`);
+  });
+
+  showToast(alerts);
+});
+</script>
+
+</body>
+</html>
